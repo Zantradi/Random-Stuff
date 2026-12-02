@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="app" content="ge-disparity">
+<title>GE Price Disparity</title>
+<link rel="icon" type="image/png" href="img/coins.png">
+<link rel="stylesheet" href="style.css?v=1">
+</head>
+<body>
+
+<header class="top">
+  <img class="hero" src="img/hero.png" alt="Coins">
+  <div class="title">
+    <h1>GE Price Disparity</h1>
+    <p class="sub">Every tradeable RS3 item, ranked by the gap between what it actually trades for on the Grand Exchange. Real trade prices from <a href="https://prices.runescape.wiki/rs" target="_blank" rel="noopener">prices.runescape.wiki/rs</a>.</p>
+  </div>
+  <div class="price-status" id="priceStatus" data-state="loading">
+    <span class="dot"></span>
+    <div class="ps-text">
+      <strong id="priceText">Loading prices…</strong>
+      <small id="priceSub"></small>
+    </div>
+    <label class="auto" title="Re-fetch live prices every minute (the API updates about once a minute)"><input type="checkbox" id="autoRefresh"> Auto</label>
+    <button type="button" id="refreshBtn" class="btn">Refresh</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button type="button" role="tab" data-tab="flip">Flip margins · instabuy vs instasell</button>
+  <button type="button" role="tab" data-tab="guide">Guide price vs actual trades</button>
+  <button type="button" role="tab" data-tab="all">All tradeable items</button>
+</nav>
+
+<section class="settings panel">
+  <label class="field wide"><span>Search</span><input type="search" id="fSearch" placeholder="Item name…"></label>
+  <label class="field"><span>Members</span>
+    <select id="fMembers"><option value="all">All items</option><option value="p2p">Members only</option><option value="f2p">Free-to-play only</option></select></label>
+  <label class="field"><span>Minimum GE buy limit</span>
+    <select id="fMinLimit">
+      <option value="0">Any</option><option value="10">10+</option><option value="100">100+</option><option value="1000">1,000+</option>
+      <option value="5000">5,000+</option><option value="10000">10,000+</option><option value="25000">25,000+</option>
+    </select></label>
+  <label class="field"><span title="Items traded (bought + sold) in the last 24 hours, from the 24h endpoint">Min. traded in last 24h</span>
+    <input type="number" id="fMinVol" min="0" step="10"></label>
+  <label class="field"><span title="Only used with the 'Latest trade' price basis: both the last instabuy and the last instasell must be newer than this">Both trades newer than</span>
+    <select id="fMaxAge">
+      <option value="0">Any age</option><option value="1">1 hour</option><option value="3">3 hours</option><option value="6">6 hours</option>
+      <option value="24">24 hours</option><option value="72">3 days</option><option value="168">7 days</option>
+    </select></label>
+  <label class="field"><span>Minimum price (gp)</span><input type="number" id="fMinPrice" min="0" step="100"></label>
+  <label class="field" title="Players move gold between accounts by trading junk at absurd prices (e.g. willow stocks at 993,000 each). Those are real trades but not market prices. Items whose trade price is more than this many times above or below the official guide price are hidden. Off shows them.">
+    <span>Gold-transfer filter</span>
+    <select id="fXfer"><option value="0">Off</option><option value="3">Over 3× from guide</option><option value="5">Over 5× from guide</option><option value="10">Over 10× from guide</option><option value="25">Over 25× from guide</option></select></label>
+  <label class="field check" title="Latest-trade basis only: hide items whose last instabuy is over 1.5× its 24h average instabuy, or last instasell under its 24h average ÷ 1.5 (fat-finger trades)">
+    <span>One-off spikes</span><span class="cb"><input type="checkbox" id="fSpikes"> Hide</span></label>
+  <button type="button" class="btn ghost" id="resetFilters" title="Back to default filters">Reset</button>
+  <button type="button" class="btn ghost" id="noFilters" title="Show every tradeable item that has price data">Show everything</button>
+</section>
+
+<main>
+  <!-- ============ FLIP MARGINS ============ -->
+  <section class="tab-panel" id="tab-flip" role="tabpanel" hidden>
+    <div class="panel explain">
+      <img src="img/coins.png" alt="" class="ic-lg">
+      <div>
+        <h2>Biggest gaps between instant buy and instant sell</h2>
+        <p><b>Instabuy</b> is what people paid to buy instantly (the highest recent trade); <b>instasell</b> is what people accepted to sell instantly (the lowest).
+        <b>Margin</b> = instabuy − instasell − 2% GE tax (charged on the sale; none on items under 50 gp, the same rule the wiki price site uses).
+        <b>Est. profit / day</b> caps the quantity at what really traded: the smaller of the 24h instabuy count, the 24h instasell count and 6 buy limits; <b>margin × limit</b> is the uncapped figure for one 4-hour limit.
+        The 24h average basis smooths out one-off trades; "Latest trade" is what flippers act on now but is noisy, so check the trade age and volume before buying.</p>
+      </div>
+    </div>
+    <div class="summary" id="flipCards"></div>
+    <div class="panel">
+      <div class="panel-head row">
+        <div class="seg" id="flipBasis" role="group" aria-label="Price basis">
+          <button type="button" data-basis="latest">Latest trade</button>
+          <button type="button" data-basis="1h">1h average</button>
+          <button type="button" data-basis="24h">24h average</button>
+        </div>
+        <div class="pager-wrap"><select id="flipShow" class="show"></select></div>
+      </div>
+      <div class="table-wrap"><table class="data sortable" id="flipTable"></table></div>
+      <div class="pager" id="flipPager"></div>
+      <p class="muted small" id="flipFoot"></p>
+    </div>
+  </section>
+
+  <!-- ============ GUIDE VS ACTUAL ============ -->
+  <section class="tab-panel" id="tab-guide" role="tabpanel" hidden>
+    <div class="panel explain">
+      <img src="img/coins.png" alt="" class="ic-lg">
+      <div>
+        <h2>Official GE guide price vs what it really trades for</h2>
+        <p>The <a href="https://runescape.wiki/w/Grand_Exchange_Market_Watch" target="_blank" rel="noopener">GE guide price</a> (the price the game shows) only moves slowly, once a day.
+        <b>Gap from guide</b> is how far the guide price sits outside the range real trades happened in (instasell to instabuy; bold = the edge it's measured to). If the guide is inside that range it's 0.
+        Measuring to the nearest edge means a few absurd trades on the far side can't inflate it; sides over the gold-transfer limit are ignored (struck through).
+        A big gap means the price the game shows you is out of date: when an item trades <b>above</b> guide, a buy offer at guide price won't fill and selling at guide gives money away;
+        when it trades <b>below</b> guide, buying at guide overpays.</p>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head row">
+        <div class="seg" id="guideBasis" role="group" aria-label="Price basis">
+          <button type="button" data-basis="latest">Latest trade</button>
+          <button type="button" data-basis="1h">1h average</button>
+          <button type="button" data-basis="24h">24h average</button>
+        </div>
+        <div class="seg" id="guideDir" role="group" aria-label="Direction">
+          <button type="button" data-dir="both">Both</button>
+          <button type="button" data-dir="above">Trades above guide</button>
+          <button type="button" data-dir="below">Trades below guide</button>
+        </div>
+        <div class="pager-wrap"><select id="guideShow" class="show"></select></div>
+      </div>
+      <div class="table-wrap"><table class="data sortable" id="guideTable"></table></div>
+      <div class="pager" id="guidePager"></div>
+      <p class="muted small" id="guideFoot"></p>
+    </div>
+  </section>
+
+  <!-- ============ ALL ITEMS ============ -->
+  <section class="tab-panel" id="tab-all" role="tabpanel" hidden>
+    <div class="panel">
+      <div class="panel-head row">
+        <div>
+          <h2>All tradeable items <small class="muted" id="allCount"></small></h2>
+          <p class="muted small">Every item on the Grand Exchange with its buy limit, guide price and real trade prices. Only Search, Members and Minimum buy limit apply here, so nothing is hidden for being stale or rarely traded.</p>
+        </div>
+        <div class="pager-wrap"><select id="allShow" class="show"></select></div>
+      </div>
+      <div class="table-wrap"><table class="data sortable" id="allTable"></table></div>
+      <div class="pager" id="allPager"></div>
+      <p class="muted small" id="allFoot"></p>
+    </div>
+  </section>
+</main>
+
+<footer>
+  Real-time trade prices, 1h/24h averages, volumes and GE buy limits come from the RuneScape Wiki's
+  <a href="https://prices.runescape.wiki/rs" target="_blank" rel="noopener">Real-time Prices</a> API; guide prices from the
+  <a href="https://runescape.wiki/w/Module:GEPrices/data.json" target="_blank" rel="noopener">RuneScape Wiki</a>. Item names open the item's price chart; the wiki icon opens its wiki page.
+  Prices refresh every time this page opens and are cached for offline use.
+  <span id="buildInfo"></span>
+</footer>
+
+<script src="data.js?v=1"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>
