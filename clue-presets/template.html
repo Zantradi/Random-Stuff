@@ -28,6 +28,7 @@
   --t-hard: #7b4fc9;
   --t-elite: #b9860f;
   --t-master: #c0392b;
+  --t-tetracompass: #1f8a87;
   color-scheme: light;
 }
 @media (prefers-color-scheme: dark) {
@@ -52,6 +53,7 @@
     --t-hard: #a687ee;
     --t-elite: #e8b636;
     --t-master: #ee6a5a;
+    --t-tetracompass: #4cc9c3;
     color-scheme: dark;
   }
 }
@@ -60,7 +62,7 @@
   --border: #3a3127; --text: #ece4d4; --muted: #b0a28a; --faint: #776a57; --accent: #e0ad4a;
   --link: #e9b860; --worn: #6cb4d6; --pack: #a9bf62; --warn: #e5794f;
   --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.25);
-  --t-easy: #5cc174; --t-medium: #5aa2e8; --t-hard: #a687ee; --t-elite: #e8b636; --t-master: #ee6a5a;
+  --t-easy: #5cc174; --t-medium: #5aa2e8; --t-hard: #a687ee; --t-elite: #e8b636; --t-master: #ee6a5a; --t-tetracompass: #4cc9c3;
   color-scheme: dark;
 }
 
@@ -272,9 +274,9 @@ footer { margin-top: 28px; color: var(--faint); font-size: 12.5px; }
 <script>
 const D = /*__DATA__*/null;
 
-const TIER_NAME = { EASY: "Easy", MEDIUM: "Medium", HARD: "Hard", ELITE: "Elite", MASTER: "Master" };
+const TIER_NAME = { EASY: "Easy", MEDIUM: "Medium", HARD: "Hard", ELITE: "Elite", MASTER: "Master", TETRACOMPASS: "Tetracompass" };
 const TIER_VAR = t => `var(--t-${t.toLowerCase()})`;
-const BUILTIN_NAME = { DEFAULT: "default preset", HARD: "hard preset", ELITE: "elite preset" };
+const BUILTIN_NAME = { DEFAULT: "default preset", HARD: "hard preset", ELITE: "elite preset", TETRACOMPASS: "tetracompass preset" };
 const PACK_SIZE = 28, KEEP_FREE = 1;
 
 // Equipment layout (col, row), like the in-game worn equipment screen.
@@ -450,7 +452,7 @@ function renderTier() {
   main.style.setProperty("--tc", TIER_VAR(t));
   main.innerHTML = `
     <div class="tier-head">
-      <h2>${TIER_NAME[t]} clues</h2>${sourceText}${shareText}
+      <h2>${t === "TETRACOMPASS" ? "Tetracompasses" : TIER_NAME[t] + " clues"}</h2>${sourceText}${shareText}
       <span class="stat">${worn.length} worn · ${used} backpack slots</span>
     </div>
     <div class="board">

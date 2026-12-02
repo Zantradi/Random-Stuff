@@ -25,8 +25,9 @@ IMG = HERE / "img"
 WIKI = "https://runescape.wiki"
 UA = "clue-preset-page/1.0"
 
-TIERS = ["EASY", "MEDIUM", "HARD", "ELITE", "MASTER"]
-BUILTIN_FOR = {"EASY": "DEFAULT", "MEDIUM": "DEFAULT", "HARD": "HARD", "ELITE": "ELITE", "MASTER": "DEFAULT"}
+TIERS = ["EASY", "MEDIUM", "HARD", "ELITE", "MASTER", "TETRACOMPASS"]
+BUILTIN_FOR = {"EASY": "DEFAULT", "MEDIUM": "DEFAULT", "HARD": "HARD", "ELITE": "ELITE", "MASTER": "DEFAULT",
+               "TETRACOMPASS": "TETRACOMPASS"}
 
 # Name-prefix picks ("Slayer cape (" matches any slayer cape with brackets): the wiki page to show.
 NAMED_TITLES = {
@@ -237,30 +238,100 @@ def resolve(pick):
 
 # ── preset sources ───────────────────────────────────────────────────────────
 
+def _int_expr(expr, env):
+    """An int from a simple Java expression: literals, known names, + and -."""
+    total, sign = 0, 1
+    for tok in re.findall(r"\d+|\w+|[+-]", expr):
+        if tok == "+": sign = 1
+        elif tok == "-": sign = -1
+        else:
+            total += sign * (int(tok) if tok.isdigit() else env[tok])
+    return total
+
+
+def _picks(args, env, arrays):
+    """Picks in an argument list: id(...), named("..."), and Pick[] constants (spread in order)."""
+    picks = []
+    for pm in re.finditer(r'\bid\(([^()]*)\)|\bnamed\("([^"]*)"\)|\b([A-Z][A-Z0-9_]*)\b', args):
+        if pm.group(1) is not None:
+            picks.append({"id": _int_expr(pm.group(1), env)})
+        elif pm.group(2) is not None:
+            picks.append({"prefix": pm.group(2)})
+        elif pm.group(3) in arrays:
+            picks.extend(arrays[pm.group(3)])
+    return picks
+
+
+def parse_pick_arrays(src, env):
+    """`static final Pick[] NAME = new Pick[] {...};` or `= helper(args);` where helper returns new Pick[] {...}."""
+    helpers = {}
+    for m in re.finditer(r"static Pick\[\] (\w+)\(([^)]*)\)\s*\{\s*return new Pick\[\]\s*\{(.*?)\};\s*\}", src, re.S):
+        params = [p.split()[-1] for p in m.group(2).split(",") if p.strip()]
+        helpers[m.group(1)] = (params, m.group(3))
+    arrays = {}
+    for m in re.finditer(r"static final Pick\[\] (\w+)\s*=\s*(?:new Pick\[\]\s*\{(.*?)\}|(\w+)\(([^)]*)\))\s*;", src, re.S):
+        name, literal, helper, hargs = m.groups()
+        if literal is not None:
+            arrays[name] = _picks(literal, env, arrays)
+        elif helper in helpers:
+            params, body = helpers[helper]
+            vals = [_int_expr(a, env) for a in hargs.split(",")]
+            arrays[name] = _picks(body, {**env, **dict(zip(params, vals))}, arrays)
+        else:
+            raise ValueError(f"Presets.java: can't read Pick[] {name} (helper {helper}() not understood)")
+    return arrays
+
+
+def _join_continued(lines):
+    """Join a call split over several lines ("worn(l, id(1), id(2),   // …" + "id(3));") into one,
+    keeping the comments in order."""
+    out, buf, notes = [], None, []
+    for line in lines:
+        s = line.strip()
+        code, _, note = s.partition("//") if not s.startswith("//") else ("", "", s[2:])
+        code, note = code.strip(), note.strip()
+        if buf is None:
+            if re.match(r"(?:for \(.*?\) )?(pack|packAll|worn)\(l,", code) and not code.endswith(");"):
+                buf, notes = code, ([note] if note else [])
+                continue
+            out.append(s)
+            continue
+        buf += " " + code
+        if note:
+            notes.append(note)
+        if code.endswith(");"):
+            out.append(buf + ("  // " + " ".join(notes) if notes else ""))
+            buf = None
+    if buf is not None:
+        out.append(buf)
+    return out
+
+
 def parse_presets_java(path):
     src = path.read_text()
+    env = dict(CONSTANTS)
+    for m in re.finditer(r"static final int (\w+)\s*=\s*(\d+)\s*;", src):
+        env[m.group(1)] = int(m.group(2))
+    arrays = parse_pick_arrays(src, env)
     out = {}
     for m in re.finditer(r"private static final List<Entry> (\w+) = build\(l -> \{\n(.*?)\n    \}\);", src, re.S):
         name, body = m.group(1), m.group(2)
         doc = re.search(r"/\*\*([^*]*(?:\*(?!/)[^*]*)*)\*/\s*private static final List<Entry> " + name, src)
         entries = []
-        for line in body.splitlines():
-            s = line.strip()
+        for s in _join_continued(body.splitlines()):
             if s.startswith("//"):
                 if entries:
                     entries[-1]["comment"] += " " + s.lstrip("/ ").strip()
                 continue
             lm = re.match(r"(?:for \(int i = 0; i < (\d+); i\+\+\) )?(pack|packAll|worn)\(l, (.*)\);\s*(?://\s*(.*))?$", s)
             if not lm:
+                if re.match(r"(?:for \(.*?\) )?(pack|packAll|worn)\(", s):
+                    raise ValueError(f"Presets.java {name}: can't read line: {s}")
                 continue
             count, kind, args, comment = lm.groups()
-            picks = []
-            for pm in re.finditer(r'id\((\w+)\)|named\("([^"]*)"\)', args):
-                if pm.group(1):
-                    v = pm.group(1)
-                    picks.append({"id": int(v) if v.isdigit() else CONSTANTS[v]})
-                else:
-                    picks.append({"prefix": pm.group(2)})
+            picks = _picks(args, env, arrays)
+            if not picks:
+                raise ValueError(f"Presets.java {name}: no items found in: {s}")
             entries.append({"worn": kind == "worn", "all": kind == "packAll", "count": int(count or 1),
                             "picks": picks, "comment": (comment or "").strip()})
         out[name] = {"entries": entries,
@@ -357,7 +428,9 @@ def main():
                 for x in es[i:i + 3]:
                     x["note"] = txt
 
-    tier_icons = {t: image_file(f"Sealed clue scroll ({t.lower()}).png", f"tier-{t.lower()}.png") for t in TIERS}
+    tier_files = {t: f"Sealed clue scroll ({t.lower()}).png" for t in TIERS}
+    tier_files["TETRACOMPASS"] = "Tetracompass (powered).png"
+    tier_icons = {t: image_file(f, f"tier-{t.lower()}.png") for t, f in tier_files.items()}
 
     data = {
         "generated": datetime.now().strftime("%Y-%m-%d %H:%M"),
