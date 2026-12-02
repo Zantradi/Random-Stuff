@@ -10,8 +10,13 @@ Tabs:
                         "Est. profit / day" = margin x the smaller of (24h instabuys, 24h instasells, 6 buy limits).
                         Price basis: latest trade (what flippers act on, noisy), 1h average, or 24h average (default).
   Guide vs actual       Official GE guide price vs the real trade price (volume-weighted average of trades).
+                        Both tabs above also show each item's high alch value.
   All tradeable items   Every GE item (~7,400) with buy limit, guide price, instabuy/instasell, 24h avg, volume, high alch.
   Add #flip, #guide or #all to the URL to open a tab directly.
+
+Alch profit (every tab): high alch - instabuy - cost per alch. Cost per alch is one nature rune (fire staff, so no
+  fire runes), or with the "Alchemiser mk. II" toggle a nature rune + 8 machine charge (1/375 of a divine charge);
+  the mk. II does 360 items a day and won't take items over 500,000 gp. Rune/charge prices = 24h average instabuy.
 
 Filters: the gold-transfer filter (default 5x) hides prices far from the guide price; players move gp between
 accounts by trading junk at absurd prices (e.g. willow stocks at 993,000 each), which otherwise tops every ranking.

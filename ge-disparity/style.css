@@ -246,3 +246,6 @@ img.mem { width: 18px; height: 18px; vertical-align: middle; }
 .card .cname a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .explain p b { color: var(--text); }
 .field.check .cb { display: inline-flex; align-items: center; gap: 6px; padding: 7px 0; }
+
+.field.alch-cost strong { padding: 7px 0; white-space: nowrap; }
+.field.alch-cost small { font-weight: normal; }

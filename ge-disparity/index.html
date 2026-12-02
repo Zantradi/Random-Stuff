@@ -6,7 +6,7 @@
 <meta name="app" content="ge-disparity">
 <title>GE Price Disparity</title>
 <link rel="icon" type="image/png" href="img/coins.png">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 
@@ -55,6 +55,9 @@
     <select id="fXfer"><option value="0">Off</option><option value="3">Over 3× from guide</option><option value="5">Over 5× from guide</option><option value="10">Over 10× from guide</option><option value="25">Over 25× from guide</option></select></label>
   <label class="field check" title="Latest-trade basis only: hide items whose last instabuy is over 1.5× its 24h average instabuy, or last instasell under its 24h average ÷ 1.5 (fat-finger trades)">
     <span>One-off spikes</span><span class="cb"><input type="checkbox" id="fSpikes"> Hide</span></label>
+  <label class="field check" title="Alch profit columns: off = casting High Level Alchemy yourself with a fire staff (one nature rune per cast). On = the Alchemiser mk. II Invention machine (nature rune + 8 machine charge per item, 360 items a day, items up to 500,000 gp).">
+    <span>Alch profit using</span><span class="cb"><input type="checkbox" id="fMk2"> Alchemiser mk. II</span></label>
+  <div class="field alch-cost"><span>Cost per alch</span><strong id="alchInfo"></strong></div>
   <button type="button" class="btn ghost" id="resetFilters" title="Back to default filters">Reset</button>
   <button type="button" class="btn ghost" id="noFilters" title="Show every tradeable item that has price data">Show everything</button>
 </section>
@@ -147,6 +150,6 @@
 </footer>
 
 <script src="data.js?v=1"></script>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

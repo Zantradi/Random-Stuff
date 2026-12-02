@@ -14,6 +14,11 @@
   const TAX_FREE = new Set([29492]); // Bond: tax-free, same exemption as the wiki price site
   const SPIKE = 1.5; // latest trade this far beyond its 24h average (on the side that inflates the margin) = one-off spike
   const AUTO_MS = 60 * 1000;
+  // Alching. Manual High Level Alchemy is costed with a fire staff (no fire runes), so a cast costs one nature rune.
+  // Alchemiser mk. II (runescape.wiki, Nov 2026): 1 nature rune + 8 machine charge per item, no fire runes,
+  // 360 items/day, 3,000 machine charge per divine charge, won't take items with a GE price over 500,000.
+  const NATURE_RUNE = 561, DIVINE_CHARGE = 36390;
+  const MK2 = { charge: 8, perDivine: 3000, perDay: 360, maxPrice: 500000 };
 
   const $ = s => document.querySelector(s);
   const $$ = s => Array.from(document.querySelectorAll(s));
@@ -126,7 +131,7 @@
 
   // ---------------- settings ----------------
   const DEFAULTS = {
-    tab: 'flip', search: '', members: 'all', minLimit: 0, minVol: 100, maxAge: 6, minPrice: 0, hideSpikes: true, xfer: 5, auto: false,
+    tab: 'flip', search: '', members: 'all', minLimit: 0, minVol: 100, maxAge: 6, minPrice: 0, hideSpikes: true, xfer: 5, auto: false, mk2: false,
     flip: { basis: '24h', sort: 'daily', desc: true, show: 100, page: 0 },
     guide: { basis: '24h', dir: 'both', sort: 'absPct', desc: true, show: 100, page: 0 },
     all: { sort: 'name', desc: false, show: 250, page: 0 },
@@ -181,6 +186,41 @@
     if (!m || !g) return false;
     return (hi != null && hi > g * m) || (lo != null && lo < g / m);
   }
+  // ---------------- alching ----------------
+  // What you pay for a rune or charge: 24h average instabuy, else the last instabuy, else the guide price.
+  function buyPrice(id) {
+    const k = String(id), A = M.d1[k], L = M.latest[k];
+    if (A && A[0] != null) return A[0];
+    if (L && L[0] != null) return L[0];
+    const it = M.items.find(i => i.id === id);
+    return it ? M.guide[it.name] ?? null : null;
+  }
+  const ALCH = { nature: null, charge: null, cost: null };
+  function updateAlchCost() {
+    ALCH.nature = buyPrice(NATURE_RUNE);
+    const divine = buyPrice(DIVINE_CHARGE);
+    ALCH.charge = S.mk2 && divine != null ? divine * MK2.charge / MK2.perDivine : 0;
+    ALCH.cost = ALCH.nature == null || ALCH.charge == null ? null : ALCH.nature + ALCH.charge;
+  }
+  // Profit from buying the item at `buy` and alching it. null = unknown or (mk. II) not allowed.
+  function alchFields(r, buy) {
+    const blocked = S.mk2 && (r.guide ?? buy ?? 0) > MK2.maxPrice;
+    const alchProfit = blocked || !r.highalch || buy == null || ALCH.cost == null ? null : r.highalch - buy - ALCH.cost;
+    return { alchProfit, alchBlocked: blocked, alchBuy: buy };
+  }
+  function alchTd(r) {
+    if (r.alchBlocked) return `<td><span class="na" title="GE price over ${nf.format(MK2.maxPrice)}: the Alchemiser mk. II won't take it">too valuable</span></td>`;
+    if (r.alchProfit == null) return `<td>${gp(null)}</td>`;
+    const how = `${gp(r.highalch)} alch − ${gp(r.alchBuy)} instabuy − ${gp(ALCH.cost)} ${S.mk2 ? 'nature rune + charge' : 'nature rune'}`;
+    const day = S.mk2 ? ` · × ${MK2.perDay}/day = ${nf.format(Math.round(r.alchProfit * MK2.perDay))} gp/day` : '';
+    return `<td class="strong" title="${how}${day}">${sgp(r.alchProfit)}</td>`;
+  }
+  const alchCol = () => ({
+    k: 'alchProfit', t: S.mk2 ? 'Alch profit (mk. II)' : 'Alch profit',
+    tip: S.mk2 ? 'High alch − instabuy − nature rune − 8 machine charge (Alchemiser mk. II, 360 items/day). Hover a value for the per-day total.'
+      : 'High alch − instabuy − nature rune (cast with a fire staff, so no fire runes)',
+  });
+
   const tax = (id, sell) => sell == null ? null : (sell < 50 || TAX_FREE.has(id) ? 0 : Math.floor(sell * 0.02));
 
   // price pair (instabuy/high, instasell/low) per basis
@@ -230,7 +270,7 @@
           out.push(Object.assign({}, r, p, {
             tax: t, margin, roi: p.low > 0 ? margin / p.low * 100 : null, perLimit: r.limit ? margin * r.limit : null, qty, daily: margin * qty,
             oldest: b === 'latest' ? Math.max(p.hAge ?? 0, p.lAge ?? 0) : null,
-          }));
+          }, alchFields(r, p.high)));
         }
         return { rows: out, note: { noSpread, stale, filtered, spikes, xfer } };
       },
@@ -243,6 +283,8 @@
           { k: 'low', t: latest ? 'Instasell' : 'Avg instasell', tip: 'Price people sold at instantly: roughly what you buy for' },
           { k: 'high', t: latest ? 'Instabuy' : 'Avg instabuy', tip: 'Price people bought at instantly: roughly what you sell for' },
           latest ? { k: 'oldest', t: 'Trade age', tip: 'Age of the older of the two trades. Amber > 6h, red > 24h' } : null,
+          { k: 'highalch', t: 'High alch', tip: 'High Level Alchemy value' },
+          alchCol(),
           { k: 'tax', t: 'Tax', tip: '2% GE tax on the sale (0 under 50 gp)' },
           { k: 'margin', t: 'Margin', tip: 'Instabuy − instasell − tax, per item' },
           { k: 'roi', t: 'ROI', tip: 'Margin ÷ instasell' },
@@ -255,7 +297,7 @@
         const latest = S.flip.basis === 'latest';
         return `<tr><td class="rank">${i}</td>${itemCell(r)}<td>${gp(r.limit || null)}</td>` +
           `<td>${gp(r.low)}${latest ? ' ' + ageTd(r.lAge) : ''}</td><td>${gp(r.high)}${latest ? ' ' + ageTd(r.hAge) : ''}</td>` +
-          (latest ? `<td>${ageTd(r.oldest)}</td>` : '') +
+          (latest ? `<td>${ageTd(r.oldest)}</td>` : '') + `<td>${gp(r.highalch || null)}</td>` + alchTd(r) +
           `<td class="muted">${gp(r.tax)}</td><td class="strong">${sgp(r.margin)}</td><td>${pct(r.roi)}</td>` +
           `<td>${sgp(r.perLimit)}</td><td class="strong" title="${gp(r.qty)} items/day">${sgp(r.daily)}</td>` +
           `<td title="${r.d1 ? nf.format(r.d1[1]) + ' instabuys / ' + nf.format(r.d1[3]) + ' instasells' : ''}">${gp(r.vol24)}</td></tr>`;
@@ -306,7 +348,7 @@
             hi, lo, hiX, loX, near, diff, pct: p, absPct: Math.abs(p), absDiff: Math.abs(diff),
             perLimit: r.limit ? Math.abs(diff) * r.limit : null,
             age: b === 'latest' ? Math.max(hAge ?? 0, lAge ?? 0) : null,
-          }));
+          }, alchFields(r, hi)));
         }
         return { rows: out, note: { noData, stale, filtered, xfer } };
       },
@@ -320,6 +362,8 @@
           { k: 'lo', t: latest ? 'Instasell' : 'Avg instasell', tip: 'Real instant-sell price. Struck through = ignored as a likely gold transfer' },
           { k: 'hi', t: latest ? 'Instabuy' : 'Avg instabuy', tip: 'Real instant-buy price. Struck through = ignored as a likely gold transfer' },
           latest ? { k: 'age', t: 'Trade age', tip: 'Age of the older trade used' } : null,
+          { k: 'highalch', t: 'High alch', tip: 'High Level Alchemy value' },
+          alchCol(),
           { k: 'diff', t: 'Gap from guide', tip: 'How far the guide price is outside the range real trades happened in (instasell to instabuy). 0 when the guide is inside that range.' },
           { k: 'absPct', t: 'Gap %', tip: 'Gap ÷ guide price; sorted by size either way' },
           { k: 'perLimit', t: 'Gap × limit', tip: 'Size of the gap over one full buy limit' },
@@ -332,7 +376,7 @@
         const rawHi = a ? a[0] : r.lHigh, rawLo = a ? a[2] : r.lLow;
         return `<tr><td class="rank">${i}</td>${itemCell(r)}<td>${gp(r.limit || null)}</td><td>${gp(r.guide)}</td>` +
           `<td>${leg(r.lo, r.loX, rawLo)}</td><td>${leg(r.hi, r.hiX, rawHi)}</td>` +
-          (S.guide.basis === 'latest' ? `<td>${ageTd(r.age)}</td>` : '') +
+          (S.guide.basis === 'latest' ? `<td>${ageTd(r.age)}</td>` : '') + `<td>${gp(r.highalch || null)}</td>` + alchTd(r) +
           `<td>${sgp(r.diff)}</td><td class="strong">${pct(r.pct, true)}</td><td>${gp(r.perLimit)}</td><td>${gp(r.vol24)}</td></tr>`;
       },
       foot(n, note) {
@@ -348,7 +392,7 @@
     all: {
       build() {
         const out = [];
-        for (const r of ROWS) if (baseFilter(r, false)) out.push(Object.assign({}, r, { lastAge: Math.min(r.lHighAge ?? Infinity, r.lLowAge ?? Infinity) }));
+        for (const r of ROWS) if (baseFilter(r, false)) out.push(Object.assign({}, r, { lastAge: Math.min(r.lHighAge ?? Infinity, r.lLowAge ?? Infinity) }, alchFields(r, r.lHigh)));
         for (const r of out) if (r.lastAge === Infinity) r.lastAge = null;
         return { rows: out, note: {} };
       },
@@ -362,13 +406,14 @@
           { k: 'lastAge', t: 'Last trade' },
           { k: 'avg24', t: '24h avg price', tip: 'Volume-weighted average trade price, last 24 hours' },
           { k: 'vol24', t: '24h volume' },
-          { k: 'highalch', t: 'High alch' },
+          { k: 'highalch', t: 'High alch', tip: 'High Level Alchemy value' },
+          alchCol(),
           { k: 'members', t: 'Members' },
         ];
       },
       row(r) {
         return `<tr>${itemCell(r)}<td class="strong">${gp(r.limit || null)}</td><td>${gp(r.guide)}</td><td>${gp(r.lLow)}</td><td>${gp(r.lHigh)}</td>` +
-          `<td>${ageTd(r.lastAge)}</td><td>${gp(r.avg24)}</td><td>${gp(r.vol24 || null)}</td><td>${gp(r.highalch || null)}</td>` +
+          `<td>${ageTd(r.lastAge)}</td><td>${gp(r.avg24)}</td><td>${gp(r.vol24 || null)}</td><td>${gp(r.highalch || null)}</td>${alchTd(r)}` +
           `<td>${r.members ? '<img class="mem" src="img/p2p.png" alt="Members" title="Members">' : '<img class="mem" src="img/f2p.png" alt="Free" title="Free-to-play">'}</td></tr>`;
       },
       foot(n) { return `${nf.format(n)} of ${nf.format(ROWS.length)} tradeable items.`; },
@@ -449,13 +494,23 @@
     $('#fSpikes').closest('.field').classList.toggle('off', $('#fSpikes').disabled);
     $('#fMinVol').closest('.field').classList.toggle('off', S.tab === 'all');
     $('#fMinPrice').closest('.field').classList.toggle('off', S.tab === 'all');
+    updateAlchCost();
+    const info = $('#alchInfo');
+    if (ALCH.cost == null) { info.innerHTML = '<span class="na">no price</span>'; info.title = ''; }
+    else if (S.mk2) {
+      info.innerHTML = `${gp(ALCH.cost)} gp <small class="muted">= ${gp(ALCH.nature)} nature + ${gp(ALCH.charge)} charge</small>`;
+      info.title = `Nature rune ${nf.format(Math.round(ALCH.nature))} gp + 8 machine charge (${nf.format(MK2.perDivine)} per divine charge at ${nf.format(Math.round(buyPrice(DIVINE_CHARGE)))} gp). 24h average instabuy prices.`;
+    } else {
+      info.innerHTML = `${gp(ALCH.cost)} gp <small class="muted">nature rune</small>`;
+      info.title = 'One nature rune per cast, at its 24h average instabuy price. Fire runes come free from a fire staff.';
+    }
     renderTable(S.tab);
   }
 
   function syncInputs() {
     $('#fSearch').value = S.search; $('#fMembers').value = S.members; $('#fMinLimit').value = String(S.minLimit);
     $('#fMinVol').value = S.minVol; $('#fMaxAge').value = String(S.maxAge); $('#fMinPrice').value = S.minPrice;
-    $('#autoRefresh').checked = !!S.auto; $('#fXfer').value = String(S.xfer); $('#fSpikes').checked = !!S.hideSpikes;
+    $('#autoRefresh').checked = !!S.auto; $('#fMk2').checked = !!S.mk2; $('#fXfer').value = String(S.xfer); $('#fSpikes').checked = !!S.hideSpikes;
     for (const t of ['flip', 'guide', 'all']) {
       $('#' + t + 'Show').innerHTML = SHOW_OPTS.map(([v, l]) => `<option value="${v}">${l}${v ? '' : ' (' + (t === 'all' ? 'every item' : 'paged off') + ')'}</option>`).join('');
       $('#' + t + 'Show').value = String(S[t].show);
@@ -469,6 +524,7 @@
     $('#fSearch').addEventListener('input', e => { clearTimeout(tmr); tmr = setTimeout(() => { S.search = e.target.value; resetPages(); save(); render(); }, 150); });
     const num = (el, key) => el.addEventListener('change', () => { S[key] = Math.max(0, Number(el.value) || 0); resetPages(); save(); render(); });
     $('#fSpikes').addEventListener('change', e => { S.hideSpikes = e.target.checked; resetPages(); save(); render(); });
+    $('#fMk2').addEventListener('change', e => { S.mk2 = e.target.checked; save(); render(); });
     $('#fMembers').addEventListener('change', e => { S.members = e.target.value; resetPages(); save(); render(); });
     num($('#fXfer'), 'xfer');
     num($('#fMinLimit'), 'minLimit'); num($('#fMinVol'), 'minVol'); num($('#fMaxAge'), 'maxAge'); num($('#fMinPrice'), 'minPrice');
